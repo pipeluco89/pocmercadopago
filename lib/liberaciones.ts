@@ -59,12 +59,24 @@ export async function generarLiberaciones(
     return { pasos, error: `Mercado Pago rechazó el token (${r.status}).` };
   }
   if (r.status === 404 || (r.status >= 400 && r.status < 500)) {
+    // Verificado contra la API real (docs/06-hallazgos.md): sin include_withdrawal_at_end, execute_after_withdrawal
+    // y frequency responde 400. BALANCE_AMOUNT debe pedirse como columna o el CSV no trae saldo.
     r = await mp('POST', RUTA + '/config', {
       file_name_prefix: 'liberaciones-poc',
+      include_withdrawal_at_end: true,
+      execute_after_withdrawal: false,
       display_timezone: 'GMT-04',
-      columns: ['DATE', 'SOURCE_ID', 'EXTERNAL_REFERENCE', 'RECORD_TYPE', 'DESCRIPTION', 'NET_CREDIT_AMOUNT', 'NET_DEBIT_AMOUNT'].map(
-        (key) => ({ key }),
-      ),
+      frequency: { hour: 0, type: 'monthly', value: 1 },
+      columns: [
+        'DATE',
+        'SOURCE_ID',
+        'EXTERNAL_REFERENCE',
+        'RECORD_TYPE',
+        'DESCRIPTION',
+        'NET_CREDIT_AMOUNT',
+        'NET_DEBIT_AMOUNT',
+        'BALANCE_AMOUNT',
+      ].map((key) => ({ key })),
     });
     paso('Crear configuración (una sola vez por cuenta)', r);
     if (r.status === 401 || r.status === 403) {
@@ -79,7 +91,8 @@ export async function generarLiberaciones(
   const antes = new Set(nombresDeArchivos(await mp('GET', RUTA + '/list')));
 
   // 3. Crear reporte.
-  const fin = new Date();
+  // Mercado Pago exige que la fecha final sea anterior a hoy (max_date_end_exceeded): el rango termina ayer.
+  const fin = new Date(Date.now() - 864e5);
   const ini = new Date(Date.now() - dias * 864e5);
   r = await mp('POST', RUTA, { begin_date: dia(ini) + 'T00:00:00Z', end_date: dia(fin) + 'T23:59:59Z' });
   paso(`Pedir reporte ${dia(ini)} a ${dia(fin)}`, r, true);
