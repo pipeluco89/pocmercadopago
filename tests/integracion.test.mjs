@@ -1,5 +1,5 @@
 // Pruebas de integración: levanta el Mercado Pago simulado (referencia/mock_mp.js, puerto 4010) y la app
-// (`next dev` en el puerto 3101). Requiere que no haya otro `next dev` corriendo en esta carpeta.
+// (`next dev` en el puerto 3101, almacén en memoria). Requiere que no haya otro `next dev` en esta carpeta.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import path from 'node:path';
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUERTO = 3101;
 const BASE = `http://127.0.0.1:${PUERTO}`;
-const SECRETOS = ['APP_USR-fake', 'secreto-de-prueba'];
+const SECRETOS = ['APP_USR-fake', 'secreto-de-prueba', 'TG-x'];
 
 let mock, app;
 let log = '';
@@ -32,6 +32,15 @@ async function get(ruta, init) {
   return { status: r.status, headers: r.headers, texto, json };
 }
 
+// Inicia el flujo. `cookie` es lo que el navegador reenviaría al callback.
+async function conectar() {
+  const r = await get('/api/mp/conectar');
+  const loc = new URL(r.headers.get('location'));
+  const setCookie = r.headers.get('set-cookie') ?? '';
+  return { r, loc, state: loc.searchParams.get('state'), setCookie, cookie: setCookie.split(';')[0] };
+}
+const conCookie = (cookie) => ({ headers: { cookie } });
+
 before(async () => {
   mock = spawn(process.execPath, [path.join(raiz, 'referencia', 'mock_mp.js')], { stdio: 'ignore' });
   app = spawn(process.execPath, [path.join(raiz, 'node_modules', 'next', 'dist', 'bin', 'next'), 'dev', '-p', String(PUERTO), '-H', '127.0.0.1'], {
@@ -44,6 +53,8 @@ before(async () => {
       MP_REDIRECT_URI: `http://localhost:${PUERTO}/api/mp/callback`,
       MP_API_BASE: 'http://127.0.0.1:4010',
       MP_AUTH_BASE: 'http://127.0.0.1:4010',
+      SUPABASE_URL: '', // fuerza el almacén en memoria aunque haya un .env.local con Supabase
+      SUPABASE_SERVICE_ROLE_KEY: '',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -58,48 +69,55 @@ before(async () => {
 
 after(() => { matar(app); matar(mock); });
 
-let state;
-
 test('sin conectar', async () => {
   const r = await get('/api/mp/estado');
   assert.equal(r.json.conectado, false);
   assert.equal(r.json.oauth, true);
+  assert.equal(r.json.almacenamiento, 'memoria');
 });
 
 test('generar sin conexión responde 401', async () => {
   assert.equal((await get('/api/mp/generar', { method: 'POST' })).status, 401);
 });
 
-test('conectar redirige a autorizar con state, client_id y redirect_uri', async () => {
-  const r = await get('/api/mp/conectar');
+test('conectar redirige a autorizar y pone el state en una cookie httpOnly', async () => {
+  const { r, loc, state, setCookie, cookie } = await conectar();
   assert.equal(r.status, 302);
-  const loc = new URL(r.headers.get('location'));
-  state = loc.searchParams.get('state');
   assert.match(state, /^[a-f0-9]{32}$/);
   assert.equal(loc.pathname, '/authorization');
   assert.equal(loc.searchParams.get('client_id'), 'cid');
   assert.equal(loc.searchParams.get('redirect_uri'), `http://localhost:${PUERTO}/api/mp/callback`);
+  assert.equal(cookie, `mp_state=${state}`);
+  assert.match(setCookie, /HttpOnly/);
+  assert.match(setCookie, /SameSite=Lax/);
+  assert.match(setCookie, /Path=\/api\/mp/);
 });
 
-test('state incorrecto se rechaza (y invalida el intento)', async () => {
-  assert.equal((await get('/api/mp/callback?code=abc&state=malo')).status, 400);
-  assert.equal((await get(`/api/mp/callback?code=abc&state=${state}`)).status, 400, 'el state bueno ya no sirve tras un fallo');
+test('state que no coincide con la cookie se rechaza y se borra la cookie', async () => {
+  const { cookie } = await conectar();
+  const r = await get('/api/mp/callback?code=abc&state=malo', conCookie(cookie));
+  assert.equal(r.status, 400);
+  assert.match(r.headers.get('set-cookie') ?? '', /Max-Age=0/);
+});
+
+test('state correcto pero sin cookie se rechaza (otro navegador)', async () => {
+  const { state } = await conectar();
+  assert.equal((await get(`/api/mp/callback?code=abc&state=${state}`)).status, 400);
 });
 
 test('callback sin code se rechaza', async () => {
-  const loc = new URL((await get('/api/mp/conectar')).headers.get('location'));
-  assert.equal((await get(`/api/mp/callback?state=${loc.searchParams.get('state')}`)).status, 400);
+  const { state, cookie } = await conectar();
+  assert.equal((await get(`/api/mp/callback?state=${state}`, conCookie(cookie))).status, 400);
 });
 
-test('callback válido conecta por OAuth y el state no se reutiliza', async () => {
-  const loc = new URL((await get('/api/mp/conectar')).headers.get('location'));
-  const st = loc.searchParams.get('state');
-  const ok = await get(`/api/mp/callback?code=abc&state=${st}`);
+test('callback válido conecta por OAuth y borra la cookie', async () => {
+  const { state, cookie } = await conectar();
+  const ok = await get(`/api/mp/callback?code=abc&state=${state}`, conCookie(cookie));
   assert.equal(ok.status, 302);
   assert.equal(ok.headers.get('location'), '/');
+  assert.match(ok.headers.get('set-cookie') ?? '', /Max-Age=0/);
   const e = (await get('/api/mp/estado')).json;
   assert.deepEqual([e.conectado, e.via, e.userId], [true, 'oauth', 123]);
-  assert.equal((await get(`/api/mp/callback?code=abc&state=${st}`)).status, 400);
 });
 
 test('generar: crea la config si falta, descarga y parsea', async () => {
@@ -124,8 +142,7 @@ test('segunda ejecución no recrea la config', async () => {
 
 test('dias fuera de rango se limita a 90', async () => {
   const g = (await get('/api/mp/generar?dias=500', { method: 'POST' })).json;
-  const dia = (d) => d.toISOString().slice(0, 10);
-  const esperado = dia(new Date(Date.now() - 90 * 864e5));
+  const esperado = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
   assert.ok(g.pasos.some((p) => p.paso.includes('Pedir reporte ' + esperado)), 'rango de 90 días');
 });
 

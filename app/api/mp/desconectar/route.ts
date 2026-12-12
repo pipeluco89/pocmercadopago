@@ -1,6 +1,10 @@
-import { borrarToken } from '@/lib/mp';
+import { borrarConexion } from '@/lib/mp';
 
 export async function POST() {
-  borrarToken();
-  return Response.json({ ok: true });
+  try {
+    await borrarConexion();
+    return Response.json({ ok: true });
+  } catch (e) {
+    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+  }
 }

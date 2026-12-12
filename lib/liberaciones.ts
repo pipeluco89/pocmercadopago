@@ -5,7 +5,7 @@ import { detectarSaldo, parsearCsv } from '@/lib/csv';
 
 const RUTA = '/v1/account/release_report';
 const ESPERA_MS = 2500;
-const INTENTOS = 24; // 60 s
+const INTENTOS = 18; // 45 s: cabe en los 60 s de maxDuration (plan gratuito de Vercel)
 
 export interface Paso {
   paso: string;
