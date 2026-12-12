@@ -53,6 +53,8 @@ before(async () => {
       MP_REDIRECT_URI: `http://localhost:${PUERTO}/api/mp/callback`,
       MP_API_BASE: 'http://127.0.0.1:4010',
       MP_AUTH_BASE: 'http://127.0.0.1:4010',
+      VERCEL_PROJECT_PRODUCTION_URL: 'mi-poc.vercel.test', // como lo expone Vercel: sin https://
+      MP_HOSTS_PERMITIDOS: 'localhost,127.0.0.1,[::1],https://Otro.Test:443/',
       SUPABASE_URL: '', // fuerza el almacén en memoria aunque haya un .env.local con Supabase
       SUPABASE_SERVICE_ROLE_KEY: '',
     },
@@ -146,16 +148,25 @@ test('dias fuera de rango se limita a 90', async () => {
   assert.ok(g.pasos.some((p) => p.paso.includes('Pedir reporte ' + esperado)), 'rango de 90 días');
 });
 
-test('Host no permitido recibe 403', async () => {
-  const status = await new Promise((ok, mal) => {
-    const req = http.request({ host: '127.0.0.1', port: PUERTO, path: '/api/mp/estado', headers: { host: 'evil.test' } }, (res) => {
+// fetch no deja fijar el encabezado Host; se usa http.request.
+const conHost = (host) =>
+  new Promise((ok, mal) => {
+    const req = http.request({ host: '127.0.0.1', port: PUERTO, path: '/api/mp/estado', headers: { host } }, (res) => {
       res.resume();
       ok(res.statusCode);
     });
     req.on('error', mal);
     req.end();
   });
-  assert.equal(status, 403);
+
+test('Host no permitido recibe 403', async () => {
+  assert.equal(await conHost('evil.test'), 403);
+});
+
+test('Host de Vercel (variable del sistema) y de MP_HOSTS_PERMITIDOS se aceptan, aunque vengan con protocolo o puerto', async () => {
+  assert.equal(await conHost('mi-poc.vercel.test'), 200);
+  assert.equal(await conHost('MI-POC.vercel.test:443'), 200);
+  assert.equal(await conHost('otro.test'), 200, 'normaliza https://Otro.Test:443/ de la lista');
 });
 
 test('desconectar borra la sesión', async () => {
