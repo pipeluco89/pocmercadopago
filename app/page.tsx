@@ -11,10 +11,14 @@ interface Estado {
   oauth: boolean;
 }
 
+const INTERVALO_MS = 3000;
+const ESPERA_MAXIMA_MS = 10 * 60 * 1000;
+
 export default function Home() {
   const [estado, setEstado] = useState<Estado | null>(null);
   const [dias, setDias] = useState(30);
   const [cargando, setCargando] = useState(false);
+  const [espera, setEspera] = useState<{ estado: string; segundos: number } | null>(null);
   const [resultado, setResultado] = useState<ResultadoLiberaciones | null>(null);
   const [fallo, setFallo] = useState<string | null>(null);
 
@@ -51,13 +55,39 @@ export default function Home() {
     try {
       const d = Math.min(Math.max(Math.floor(dias) || 30, 1), 90);
       const r = await fetch('/api/mp/generar?dias=' + d, { method: 'POST' });
-      const datos = (await r.json()) as ResultadoLiberaciones;
-      if (datos.pasos) setResultado(datos);
-      else setFallo(datos.error ?? 'Respuesta inesperada del servidor.');
+      const inicio = (await r.json()) as ResultadoLiberaciones;
+      if (!inicio.pasos) return setFallo(inicio.error ?? 'Respuesta inesperada del servidor.');
+      setResultado(inicio);
+      if (inicio.error || !inicio.tarea) return;
+
+      // Mercado Pago tarda de segundos a minutos: se consulta la tarea cada 3 s, sin bloquear una sola llamada.
+      const t0 = Date.now();
+      let ultimoEstado = 'taken';
+      while (Date.now() - t0 < ESPERA_MAXIMA_MS) {
+        await new Promise((ok) => setTimeout(ok, INTERVALO_MS));
+        const c = (await (await fetch('/api/mp/reporte?tarea=' + encodeURIComponent(inicio.tarea))).json()) as ResultadoLiberaciones;
+        const segundos = Math.round((Date.now() - t0) / 1000);
+        if (c.pendiente) {
+          ultimoEstado = c.estado ?? ultimoEstado;
+          setEspera({ estado: ultimoEstado, segundos });
+          continue;
+        }
+        const esperar: Paso = {
+          paso: 'Esperar el archivo',
+          status: c.error ? 500 : 200,
+          detalle: `tarea ${inicio.tarea}, ${segundos} s${c.estado ? ', estado final: ' + c.estado : ''}`,
+        };
+        return setResultado({ ...c, pasos: [...inicio.pasos, esperar, ...c.pasos] });
+      }
+      setResultado({
+        ...inicio,
+        error: `El reporte sigue en proceso tras ${ESPERA_MAXIMA_MS / 60000} minutos (tarea ${inicio.tarea}, estado: ${ultimoEstado}).`,
+      });
     } catch (e) {
       setFallo('No se pudo llamar al servidor: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
       setCargando(false);
+      setEspera(null);
       refrescar();
     }
   }
@@ -120,7 +150,13 @@ export default function Home() {
             {cargando ? 'Generando…' : 'Generar y traer reporte'}
           </button>
         </div>
-        {cargando && <p>Generando… puede tardar hasta un minuto.</p>}
+        {cargando && (
+          <p>
+            {espera
+              ? `Esperando a Mercado Pago… estado: ${espera.estado} (${espera.segundos} s). Puede tardar uno o dos minutos.`
+              : 'Pidiendo el reporte a Mercado Pago…'}
+          </p>
+        )}
       </section>
 
       {fallo && <p className={styles.mal}>{fallo}</p>}
