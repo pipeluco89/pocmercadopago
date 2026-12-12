@@ -1,16 +1,9 @@
 // Cliente de Mercado Pago. Solo servidor: importar únicamente desde rutas de API.
-// El token vive en memoria (singleton) y nunca sale de este módulo hacia respuestas ni logs.
+// El token vive en el almacén (Supabase cifrado, o memoria en local) y nunca sale hacia respuestas ni logs.
 import 'server-only';
+import { almacen, almacenamiento, type Conexion } from '@/lib/almacen';
 
-export type ViaConexion = 'oauth' | 'token';
-
-export interface SesionMP {
-  token: string | null;
-  via: ViaConexion | null;
-  userId: string | number | null;
-  /** `state` del intento de OAuth en curso (un solo uso). */
-  estado: string | null;
-}
+export type { Conexion, ViaConexion } from '@/lib/almacen';
 
 export interface RespuestaMP {
   status: number;
@@ -23,51 +16,46 @@ export interface RespuestaMP {
 export const API_BASE = () => process.env.MP_API_BASE || 'https://api.mercadopago.com';
 export const AUTH_BASE = () => process.env.MP_AUTH_BASE || 'https://auth.mercadopago.com';
 
-// globalThis para que sobreviva a la recarga en caliente de `next dev`.
-const g = globalThis as unknown as { __mpSesion?: SesionMP };
+/** Debe coincidir exactamente con la URL registrada en la aplicación. */
+export const redirectUri = () => process.env.MP_REDIRECT_URI || 'http://localhost:3000/api/mp/callback';
 
-function nueva(): SesionMP {
-  const t = process.env.MP_ACCESS_TOKEN || null;
-  return { token: t, via: t ? 'token' : null, userId: null, estado: null };
+/** Conexión guardada; si no hay, el token de MP_ACCESS_TOKEN (opción rápida por entorno). */
+export async function leerConexion(): Promise<Conexion | null> {
+  const guardada = await almacen().leer();
+  if (guardada) return guardada;
+  const t = process.env.MP_ACCESS_TOKEN;
+  return t ? { token: t, via: 'token', userId: null } : null;
 }
 
-export function sesion(): SesionMP {
-  return (g.__mpSesion ??= nueva());
-}
-
-export function guardarToken(token: string, via: ViaConexion, userId: string | number | null = null) {
-  Object.assign(sesion(), { token, via, userId });
-}
-
-export function borrarToken() {
-  Object.assign(sesion(), { token: null, via: null, userId: null, estado: null });
-}
+export const guardarConexion = (c: Conexion) => almacen().guardar(c);
+export const borrarConexion = () => almacen().borrar();
 
 /** Estado seguro para exponer al navegador: sin token. */
-export function estadoPublico() {
-  const s = sesion();
+export async function estadoPublico() {
+  const c = await leerConexion();
   return {
-    conectado: !!s.token,
-    via: s.via,
-    userId: s.userId,
+    conectado: !!c,
+    via: c?.via ?? null,
+    userId: c?.userId ?? null,
     oauth: !!(process.env.MP_CLIENT_ID && process.env.MP_CLIENT_SECRET),
+    almacenamiento: almacenamiento(),
   };
 }
 
 /**
- * Llama a la API de Mercado Pago con el token de la sesión.
+ * Llama a la API de Mercado Pago con el token guardado.
  * No lanza por 4xx/5xx: devuelve estado y cuerpo crudo para el panel de depuración.
  * Nunca incluye el encabezado Authorization en lo que devuelve.
  */
 export async function mp(metodo: string, ruta: string, cuerpo?: unknown): Promise<RespuestaMP> {
-  const { token } = sesion();
-  if (!token) return { status: 401, body: { error: 'Sin conexión: falta token.' }, texto: '' };
+  const c = await leerConexion();
+  if (!c) return { status: 401, body: { error: 'Sin conexión: falta token.' }, texto: '' };
   const r = await fetch(API_BASE() + ruta, {
     method: metodo,
     headers: {
       accept: 'application/json',
       'content-type': 'application/json',
-      Authorization: 'Bearer ' + token,
+      Authorization: 'Bearer ' + c.token,
     },
     body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
     cache: 'no-store',
@@ -81,7 +69,3 @@ export async function mp(metodo: string, ruta: string, cuerpo?: unknown): Promis
   }
   return { status: r.status, body, texto };
 }
-
-/** Debe coincidir exactamente con la URL registrada en la aplicación. */
-export const redirectUri = () =>
-  process.env.MP_REDIRECT_URI || 'http://localhost:3000/api/mp/callback';
