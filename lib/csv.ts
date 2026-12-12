@@ -43,11 +43,15 @@ export function parsearCsv(texto: string): string[][] {
 
 /**
  * Busca una columna cuyo nombre contenga "balance" y devuelve el último valor no vacío.
+ * Se ignoran las filas RECORD_TYPE = "total": verificado contra la API real, su BALANCE_AMOUNT viene en 0.00
+ * y no es el saldo (el saldo corrido está en las filas initial_available_balance y release).
  * Es informativo: no prueba de saldo.
  */
 export function detectarSaldo(cabecera: string[], datos: string[][]) {
   const i = cabecera.findIndex((c) => /balance/i.test(c));
   if (i < 0) return { columnaSaldo: null, saldo: null };
-  const ultimo = [...datos].reverse().map((f) => f[i]).find((v) => v);
+  const t = cabecera.findIndex((c) => /^record_type$/i.test(c.trim()));
+  const filas = t < 0 ? datos : datos.filter((f) => (f[t] ?? '').trim().toLowerCase() !== 'total');
+  const ultimo = [...filas].reverse().map((f) => f[i]).find((v) => v);
   return { columnaSaldo: cabecera[i], saldo: ultimo ?? null };
 }

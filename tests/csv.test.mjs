@@ -25,6 +25,16 @@ test('saldo: último valor no vacío de la columna balance', () => {
   assert.deepEqual(r, { columnaSaldo: 'BALANCE_AMOUNT', saldo: '4000' });
 });
 
+test('saldo: ignora la fila total, cuyo BALANCE_AMOUNT viene en 0.00 (comportamiento real de Mercado Pago)', () => {
+  const cab = ['DATE', 'RECORD_TYPE', 'NET_CREDIT_AMOUNT', 'BALANCE_AMOUNT'];
+  const datos = [
+    ['2026-11-10', 'initial_available_balance', '3080.20', '3080.20'],
+    ['2026-12-01', 'release', '18000.00', '21080.20'],
+    ['', 'total', '21080.20', '0.00'],
+  ];
+  assert.deepEqual(detectarSaldo(cab, datos), { columnaSaldo: 'BALANCE_AMOUNT', saldo: '21080.20' });
+});
+
 test('saldo: sin columna de saldo', () => {
   assert.deepEqual(detectarSaldo(['DATE', 'SOURCE_ID'], [['d', '1']]), { columnaSaldo: null, saldo: null });
 });
