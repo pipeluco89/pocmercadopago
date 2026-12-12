@@ -17,7 +17,7 @@ Migración: `supabase/migrations/20261211000000_mp_conexion.sql` (ya aplicada al
 | `MP_CLIENT_ID` | App ID de la aplicación de Mercado Pago |
 | `MP_CLIENT_SECRET` | Client Secret (requiere activar credenciales de producción) |
 | `MP_REDIRECT_URI` | `https://TU-DOMINIO/api/mp/callback`, igual a la registrada en el panel de Mercado Pago |
-| `MP_HOSTS_PERMITIDOS` | `TU-DOMINIO` (sin `https://`) |
+| `MP_HOSTS_PERMITIDOS` | Opcional en Vercel: ya se aceptan solos `VERCEL_PROJECT_PRODUCTION_URL`, `VERCEL_BRANCH_URL` y `VERCEL_URL`. Úsala para un dominio propio (`TU-DOMINIO`, se tolera `https://` y puerto) |
 | `SUPABASE_URL` | URL del proyecto |
 | `SUPABASE_SERVICE_ROLE_KEY` | Clave de servicio. **Secreta**: marcarla como sensible |
 | `MP_CRYPTO_KEY` | 32 bytes en base64 (ver `.env.example`) |
@@ -38,5 +38,6 @@ cualquiera con la URL puede ver el reporte o reconectar la cuenta.
 ## Pendiente / no verificado
 - Guardado en Supabase probado en local (2026-12-12) con el Mercado Pago simulado: conectar, cifrado en la base, persistencia tras reiniciar, reporte y desconectar. Sin probar aún con OAuth real ni desde Vercel.
 - Refresco del token (`refresh_token`): se guarda cifrado, pero aún no se usa.
-- Las URL de preview de Vercel cambian en cada despliegue: no sirven como redirect URL ni están en `MP_HOSTS_PERMITIDOS`.
+- Las URL de preview de Vercel cambian en cada despliegue: el host se acepta solo, pero no sirven como redirect URL de Mercado Pago.
+- Si ves «Host no permitido: «x»», el mensaje indica qué host llegó: agrégalo a `MP_HOSTS_PERMITIDOS` y vuelve a desplegar (las variables se leen al desplegar).
 - Si el reporte tarda más de 45 s en estar listo, `generar` responde «aún no está listo» y hay que reintentar (pide otro reporte).
