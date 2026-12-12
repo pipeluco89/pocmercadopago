@@ -1,0 +1,95 @@
+.main {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.main h1 {
+  font-size: 1.4rem;
+  margin-bottom: 8px;
+}
+
+.main h2 {
+  font-size: 1.1rem;
+  margin: 8px 0;
+}
+
+.seccion {
+  margin-top: 20px;
+}
+
+.fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.boton {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.boton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dias {
+  width: 70px;
+  padding: 6px;
+  font: inherit;
+}
+
+.aviso {
+  padding: 8px 12px;
+  border-left: 4px solid #b26a00;
+  background: rgba(178, 106, 0, 0.12);
+  margin: 8px 0;
+}
+
+.ok {
+  color: #0a7d2c;
+}
+
+.mal {
+  color: #d32f2f;
+}
+
+.pasos {
+  padding: 10px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.tabla {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.tabla table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+}
+
+.tabla th,
+.tabla td {
+  border-bottom: 1px solid rgba(127, 127, 127, 0.4);
+  padding: 4px 8px;
+  text-align: left;
+  white-space: nowrap;
+}

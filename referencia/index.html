@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>POC Mercado Pago</title>
+<style>
+ body{font:14px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 12px}
+ button,a.btn{padding:8px 12px;margin-right:8px;cursor:pointer;border:1px solid #888;border-radius:6px;background:#fff;color:#000;text-decoration:none;display:inline-block}
+ table{border-collapse:collapse;width:100%;margin-top:8px;font-size:12px} td,th{border-bottom:1px solid #ddd;padding:3px 6px;text-align:left}
+ pre{background:#f4f4f4;padding:8px;white-space:pre-wrap} .ok{color:#0a7d2c} .mal{color:#b00020}
+</style></head><body>
+<h2>POC: reporte de Liberaciones de Mercado Pago</h2>
+<p id="estado">Cargando…</p>
+<p>
+  <a id="conectar" class="btn" href="/conectar" hidden>Conectar con Mercado Pago</a>
+  <button id="desconectar" hidden>Desconectar</button>
+</p>
+<p>Últimos <input id="dias" type="number" value="30" min="1" max="90" style="width:60px"> días
+  <button id="generar" disabled>Generar y traer reporte</button></p>
+<div id="saldo"></div><pre id="log" hidden></pre><div id="tabla"></div>
+<script>
+const $=id=>document.getElementById(id);
+async function estado(){
+  const e=await (await fetch('/api/estado')).json();
+  $('estado').textContent=e.conectado?('Conectado ('+(e.via==='oauth'?'OAuth, usuario '+e.userId:'token del .env')+')'):'No conectado.'+(e.oauth?'':' Configura el .env (ver LEEME).');
+  $('conectar').hidden=e.conectado||!e.oauth; $('desconectar').hidden=!e.conectado||e.via!=='oauth'; $('generar').disabled=!e.conectado;
+}
+$('desconectar').onclick=async()=>{await fetch('/api/desconectar',{method:'POST'});estado();};
+$('generar').onclick=async()=>{
+  $('generar').disabled=true;$('log').hidden=false;$('log').textContent='Generando… puede tardar hasta un minuto.';$('tabla').replaceChildren();$('saldo').textContent='';
+  const r=await (await fetch('/api/generar?dias='+(+$('dias').value||30),{method:'POST'})).json();
+  $('log').replaceChildren();
+  (r.pasos||[]).forEach(p=>{const s=document.createElement('div');s.className=p.status<400?'ok':'mal';s.textContent=p.status+'  '+p.paso+(p.detalle&&p.detalle!=='ok'?' → '+p.detalle:'');$('log').append(s);});
+  if(r.error){const s=document.createElement('div');s.className='mal';s.textContent=r.error;$('log').append(s);}
+  if(r.cabecera){
+    $('saldo').textContent=r.columnaSaldo?('Saldo ('+r.columnaSaldo+') en la última fila con dato: '+r.saldo):'El reporte no trae columna de saldo.';
+    const t=document.createElement('table');const h=t.insertRow();r.cabecera.forEach(c=>{const x=document.createElement('th');x.textContent=c;h.append(x);});
+    r.filas.forEach(f=>{const row=t.insertRow();f.forEach(v=>{row.insertCell().textContent=v;});});
+    const n=document.createElement('p');n.textContent=r.total+' filas en el reporte'+(r.total>r.filas.length?' (se muestran '+r.filas.length+')':'');
+    $('tabla').append(n,t);
+  }
+  estado();
+};
+estado();
+</script></body></html>
