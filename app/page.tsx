@@ -67,8 +67,9 @@ export default function Home() {
     : estado.conectado
       ? estado.via === 'oauth'
         ? `Conectado por OAuth (usuario ${estado.userId ?? 'desconocido'})`
-        : 'Conectado con el token del .env.local'
-      : 'No conectado' + (estado.oauth ? '' : ': falta configurar el .env.local (ver LEEME)');
+        : 'Conectado con el token de la variable MP_ACCESS_TOKEN (no es OAuth)'
+      : 'No conectado';
+  const faltaOauth = estado && !estado.oauth;
 
   return (
     <main className={styles.main}>
@@ -80,9 +81,9 @@ export default function Home() {
       <section className={styles.seccion} aria-label="Conexión">
         <p className={estado?.conectado ? styles.ok : undefined}>{textoEstado}</p>
         <div className={styles.fila}>
-          {estado && !estado.conectado && estado.oauth && (
+          {estado && estado.via !== 'oauth' && estado.oauth && (
             <a className={styles.boton} href="/api/mp/conectar">
-              Conectar con Mercado Pago
+              Conectar mi cuenta de Mercado Pago (OAuth)
             </a>
           )}
           {estado?.conectado && estado.via === 'oauth' && (
@@ -91,6 +92,14 @@ export default function Home() {
             </button>
           )}
         </div>
+        {estado?.via === 'token' && estado.oauth && (
+          <p>Pulsa «Conectar» para probar el OAuth: la conexión OAuth tiene prioridad sobre el token de la variable.</p>
+        )}
+        {faltaOauth && (
+          <p className={styles.mal}>
+            OAuth no disponible: faltan las variables MP_CLIENT_ID y MP_CLIENT_SECRET en el servidor.
+          </p>
+        )}
       </section>
 
       <section className={styles.seccion} aria-label="Generar reporte">
