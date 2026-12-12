@@ -36,7 +36,7 @@ La app no tiene login propio. En el plan gratuito de Vercel se confía en la pro
 cualquiera con la URL puede ver el reporte o reconectar la cuenta.
 
 ## Pendiente / no verificado
-- El guardado en Supabase no se probó de punta a punta: falta la clave de servicio en este entorno.
+- Guardado en Supabase probado en local (2026-12-12) con el Mercado Pago simulado: conectar, cifrado en la base, persistencia tras reiniciar, reporte y desconectar. Sin probar aún con OAuth real ni desde Vercel.
 - Refresco del token (`refresh_token`): se guarda cifrado, pero aún no se usa.
 - Las URL de preview de Vercel cambian en cada despliegue: no sirven como redirect URL ni están en `MP_HOSTS_PERMITIDOS`.
 - Si el reporte tarda más de 45 s en estar listo, `generar` responde «aún no está listo» y hay que reintentar (pide otro reporte).
