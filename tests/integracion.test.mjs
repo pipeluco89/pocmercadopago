@@ -80,6 +80,7 @@ test('sin conectar', async () => {
 
 test('generar sin conexión responde 401', async () => {
   assert.equal((await get('/api/mp/generar', { method: 'POST' })).status, 401);
+  assert.equal((await get('/api/mp/reporte?tarea=1')).status, 401);
 });
 
 test('conectar redirige a autorizar y pone el state en una cookie httpOnly', async () => {
@@ -122,30 +123,65 @@ test('callback válido conecta por OAuth y borra la cookie', async () => {
   assert.deepEqual([e.conectado, e.via, e.userId], [true, 'oauth', 123]);
 });
 
-test('generar: crea la config si falta, descarga y parsea', async () => {
+// Inicia el reporte y consulta la tarea hasta que esté listo (el simulado tarda ~3 s).
+async function generarCompleto(ruta = '/api/mp/generar') {
+  const inicio = await get(ruta, { method: 'POST' });
+  assert.equal(inicio.status, 200);
+  assert.ok(inicio.json.tarea, 'devuelve el id de la tarea');
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const c = await get('/api/mp/reporte?tarea=' + inicio.json.tarea);
+    assert.equal(c.status, 200);
+    if (!c.json.pendiente) return { inicio: inicio.json, final: c.json };
+  }
+  throw new Error('el reporte no estuvo listo a tiempo');
+}
+
+test('generar: crea la config si falta, devuelve la tarea sin esperar el archivo', async () => {
+  const t0 = Date.now();
   const r = await get('/api/mp/generar?dias=7', { method: 'POST' });
+  assert.ok(Date.now() - t0 < 2500, 'no espera la generación del archivo');
   assert.equal(r.status, 200);
   const g = r.json;
   assert.equal(g.pasos[0].status, 404);
   assert.match(g.pasos[0].detalle, /not found/, 'muestra el error crudo de Mercado Pago');
   assert.ok(g.pasos.some((p) => /Crear configuración/.test(p.paso) && p.status === 201));
-  assert.equal(g.archivo, 'liberaciones-poc-1.csv');
-  assert.equal(g.total, 3);
-  assert.equal(g.filas[1][3], 'Pago, cuota curso');
-  assert.equal(g.filas[2][3], 'Retiro "banco"');
-  assert.deepEqual([g.columnaSaldo, g.saldo], ['BALANCE_AMOUNT', '4000']);
+  assert.equal(g.tarea, '1');
+  assert.equal(g.archivo, undefined, 'aún no hay archivo');
+});
+
+test('reporte: pendiente mientras se genera y luego trae el archivo parseado', async () => {
+  const pendiente = (await get('/api/mp/reporte?tarea=1')).json;
+  assert.equal(pendiente.pendiente, true);
+  assert.equal(pendiente.estado, 'taken');
+  let c;
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    c = (await get('/api/mp/reporte?tarea=1')).json;
+    if (!c.pendiente) break;
+  }
+  assert.equal(c.archivo, 'liberaciones-poc-1.csv');
+  assert.equal(c.total, 3);
+  assert.equal(c.filas[1][3], 'Pago, cuota curso');
+  assert.equal(c.filas[2][3], 'Retiro "banco"');
+  assert.deepEqual([c.columnaSaldo, c.saldo], ['BALANCE_AMOUNT', '4000']);
 });
 
 test('segunda ejecución no recrea la config', async () => {
-  const g = (await get('/api/mp/generar', { method: 'POST' })).json;
-  assert.ok(!g.pasos.some((p) => /Crear configuración/.test(p.paso)));
-  assert.equal(g.archivo, 'liberaciones-poc-2.csv');
+  const { inicio, final } = await generarCompleto();
+  assert.ok(!inicio.pasos.some((p) => /Crear configuración/.test(p.paso)));
+  assert.equal(final.archivo, 'liberaciones-poc-2.csv');
 });
 
-test('dias fuera de rango se limita a 90', async () => {
+test('dias fuera de rango se limita a 90 y el rango termina ayer', async () => {
   const g = (await get('/api/mp/generar?dias=500', { method: 'POST' })).json;
-  const esperado = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
-  assert.ok(g.pasos.some((p) => p.paso.includes('Pedir reporte ' + esperado)), 'rango de 90 días');
+  const dia = (ms) => new Date(Date.now() - ms).toISOString().slice(0, 10);
+  assert.ok(g.pasos.some((p) => p.paso === `Pedir reporte ${dia(90 * 864e5)} a ${dia(864e5)}`), 'rango de 90 días hasta ayer');
+});
+
+test('reporte: id de tarea inválido o ausente responde 400', async () => {
+  assert.equal((await get('/api/mp/reporte?tarea=../config')).status, 400);
+  assert.equal((await get('/api/mp/reporte')).status, 400);
 });
 
 // fetch no deja fijar el encabezado Host; se usa http.request.
